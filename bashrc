@@ -23,6 +23,9 @@ export BASH_CONFIG_HOME="${BASH_CONFIG_HOME:-$HOME/.config/bash}"
 # Carica le funzioni
 [ -f "$BASH_CONFIG_HOME/functions.bash" ] && . "$BASH_CONFIG_HOME/functions.bash"
 
+# Carica l'agent SSH (su Linux non lo gestisce il sistema, vedi ssh.bash)
+[ -f "$BASH_CONFIG_HOME/ssh.bash" ] && . "$BASH_CONFIG_HOME/ssh.bash"
+
 # Carica i completamenti
 [ -f "$BASH_CONFIG_HOME/completions.bash" ] && . "$BASH_CONFIG_HOME/completions.bash"
 

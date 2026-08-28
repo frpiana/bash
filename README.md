@@ -18,6 +18,7 @@ Starship supporta bash nativamente, quindi non serve cambiare shell con
 - `aliases.bash` — alias
 - `functions.bash` — funzioni personalizzate (placeholder)
 - `completions.bash` — bash-completion e stile readline
+- `ssh.bash` — agent SSH (su Linux non lo gestisce il sistema)
 
 ## Installazione
 
@@ -91,6 +92,70 @@ STARSHIP_PROMPT_COMMAND = _hist_sync
 
 Vale in generale: **qualsiasi cosa tocchi il prompt va messa sopra la riga
 `starship init` in `bashrc`.**
+
+## SSH: perché serve un modulo dedicato
+
+Sul repo zsh la questione è liquidata in due righe, perché su macOS l'agent lo
+gestisce il **Keychain** e a `~/.ssh/config` basta `UseKeychain yes`. Su Debian
+non esiste niente di equivalente, e il posto lasciato vuoto se lo prende
+**gnome-keyring**, che è un agent solo a metà.
+
+Il sintomo è insidioso perché mente in modo credibile:
+
+```
+sign_and_send_pubkey: signing failed for ED25519 "..." from agent: agent refused operation
+git@github.com: Permission denied (publickey).
+```
+
+`ssh-add -l` elenca regolarmente la chiave, quindi sembra tutto a posto — ma
+gnome-keyring si limita a pubblicizzare le chiavi che *trova* dai `.pub` in
+`~/.ssh`: quando ssh gli chiede di firmare la sfida, se il portachiavi è
+bloccato (login automatico, password del portachiavi diversa da quella
+dell'utente, nessun dialogo di sblocco in sessione Wayland) rifiuta. ssh resta
+senza credenziali e GitHub chiude con un `Permission denied` che sembra un
+problema di chiave o di permessi sul repo.
+
+`ssh.bash` fa due cose: scarta `SSH_AUTH_SOCK` se punta a
+`*/keyring/ssh` o `*/gcr/ssh` — meglio nessun agent che uno che non firma — e
+avvia (o riusa) un `ssh-agent` vero, con il file d'ambiente in
+`$XDG_RUNTIME_DIR`, così kitty, i pannelli tmux e le sessioni SSH condividono
+lo stesso agent invece di accumularne uno a testa.
+
+### ~/.ssh/config
+
+Il modulo non carica chiavi: quello è compito di `~/.ssh/config`, che non è
+versionato qui. Il blocco minimo:
+
+```sshconfig
+Host github.com
+  HostName github.com
+  User git
+  IdentityFile ~/.ssh/id_ed25519
+  IdentitiesOnly yes
+  AddKeysToAgent yes
+```
+
+`IdentityFile` è **obbligatorio se la chiave non ha un nome standard**: da solo
+ssh prova soltanto `id_rsa`, `id_ecdsa`, `id_ed25519` e `id_dsa`, e con una
+chiave chiamata diversamente non offre nulla — stesso `Permission denied`, ma
+per tutt'altra ragione. `AddKeysToAgent yes` la aggiunge all'agent al primo
+uso, chiedendo la passphrase una volta sola.
+
+**`UseKeychain yes` non va messo qui**: esiste solo nella versione Apple di
+OpenSSH e su Linux fa abortire ssh con `Bad configuration option`.
+
+### Se gnome-keyring continua a intromettersi
+
+`ssh.bash` lo neutralizza dentro la shell, che è dove serve. Per toglierlo di
+mezzo anche alle app grafiche:
+
+```sh
+systemctl --user list-unit-files | grep -iE 'keyring|gcr'   # trova l'unit giusta
+systemctl --user mask gcr-ssh-agent.socket gcr-ssh-agent.service
+```
+
+Il nome dell'unit cambia fra versioni (`gnome-keyring-ssh` nelle più vecchie),
+per questo il primo comando serve a identificarla invece di indovinare.
 
 ## Note
 
